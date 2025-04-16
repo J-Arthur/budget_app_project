@@ -1,0 +1,173 @@
+#this file will contain all the categorisation and data processing functions
+
+import pandas as pd
+import sqlite3
+import csv
+from datetime import datetime
+from collections import defaultdict
+import re
+from tkinter import Toplevel, StringVar, Entry, Button, messagebox, ttk, filedialog, Frame, Label, Scrollbar, Canvas
+import tkinter as tk
+import datetime
+from fundamentals import bind_mousewheel
+#this new function is currently a test for an auto guesser. Its not working properly at the moment.
+def auto_assign_columns(data: list) -> dict:
+    df = pd.DataFrame(data[:2])  # Use only the first 2 rows, no headers assumed
+
+    col_roles = {}
+
+    for col in df.columns:
+        series = df[col].astype(str).str.replace(',', '').str.strip()
+
+        # --- Attempt numeric parsing for Amount/Balance ---
+        values = pd.to_numeric(series, errors='coerce')
+        if values.notna().all():
+            val0, val1 = values.iloc[0], values.iloc[1]
+            change = val1 - val0
+            # Normalize signs (e.g. -100 as amount)
+            if abs(change) == abs(val0):
+                if val1 > val0:
+                    col_roles['Balance'] = col
+                    col_roles['Amount'] = col_roles.get('Amount', None)
+                elif val1 < val0:
+                    col_roles['Amount'] = col
+                    col_roles['Balance'] = col_roles.get('Balance', None)
+
+        # --- Detect date format ---
+        if series.str.contains(r"\d{2,4}[-/]\d{1,2}[-/]\d{1,2}").any():
+            col_roles['Date'] = col
+
+        # --- Detect description (as fallback) ---
+        if 'Description' not in col_roles:
+            if series.map(lambda x: bool(re.search(r"[A-Za-z]+", str(x)))).any():
+                col_roles['Description'] = col
+
+    return col_roles
+   
+#this will determine what order the columns of the csv are in, assign the correct names.
+# Function to create a new window for mapping CSV columns to specific roles
+def display_column_mapping_ui(root,data):
+    window = Toplevel(root)  # Create a new window
+    window.title("Map CSV Columns")
+    window.geometry("1000x600")  # Set window size
+
+    options = ["Date", "Amount", "Description", "Balance"]  # Predefined column role options
+    selected_types = [StringVar() for _ in data[0]]  # Create a StringVar for each column to track dropdown selection
+
+    # Create dropdowns above each column to allow role assignment
+    for idx, var in enumerate(selected_types):
+        dropdown = ttk.Combobox(window, textvariable=var, values=options, state="readonly")
+        dropdown.grid(row=0, column=idx, padx=5, pady=5)  # Place dropdown in grid
+
+    # Show a preview of the first 20 rows of CSV data as a table
+    for row_idx, row in enumerate(data[:20], start=1):
+        for col_idx, val in enumerate(row):
+            entry = Entry(window, width=15)  # Create an entry widget for each cell
+            entry.grid(row=row_idx, column=col_idx, padx=1, pady=1)  # Position the entry widget
+            entry.insert(0, val)  # Insert cell data
+            entry.config(state='readonly')  # Make the cell read-only
+
+    # Function to validate that each column has a role assigned before continuing
+    def validate_and_continue():
+        selections = [var.get() for var in selected_types]  # Get selected role for each column
+        if "" in selections:  # If any dropdown is not selected, warn the user
+            messagebox.showwarning("Incomplete", "Please assign all column roles before continuing.")
+            return
+        
+        if len(set(selections)) != len(selections):
+            messagebox.showwarning("Duplicate Assignment", "Each column role must be unique.")
+            return
+
+        column_mapping = {role: index for index, role in enumerate(selections)}  # Create mapping dictionary
+        window.destroy()  # Close the mapping window
+        messagebox.showinfo("Confirmed", f"Mapping: {selections}")  # Display the selected mapping
+        # Here you can add logic to process the CSV using the provided column mapping
+        show_mapped_columns(data, column_mapping)
+
+        for row in data:
+            date = row[column_mapping.get("Date")]
+            amount = row[column_mapping.get("Amount")]
+            description = row[column_mapping.get("Description")]
+            balance = row[column_mapping.get("Balance")]
+            print(date, amount, description, balance)
+    
+
+    # Add a continue button to finalize mapping
+    continue_btn = Button(window, text="Continue", command=validate_and_continue)
+    continue_btn.grid(row=21, column=0, columnspan=len(data[0]), pady=10)  # Span across all columns
+ 
+# Function to display column mappings in a new screen
+def show_mapped_columns(data, column_mapping):
+    # Create a new window
+    new_window = Toplevel()
+    new_window.title("Mapped CSV Data with Headers")
+
+    # Create a frame for the labels and scrollable area
+    frame = tk.Frame(new_window)
+    frame.pack(padx=15, pady=15, fill=tk.BOTH, expand=True)
+
+    # Create a canvas for scrollable area
+    canvas = tk.Canvas(frame)
+    canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    bind_mousewheel(canvas, canvas)  # Bind mouse wheel for scrolling
+    # Create a scrollbar for the canvas
+    scrollbar = Scrollbar(frame, orient="vertical", command=canvas.yview)
+    scrollbar.pack(side=tk.RIGHT, fill="y")
+
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    # Create a new frame inside the canvas for displaying the table
+    label_frame = tk.Frame(canvas)
+    canvas.create_window((0, 0), window=label_frame, anchor="nw")
+
+    # Get the headers based on the column mapping
+    headers = list(column_mapping.keys())  # The new column names
+
+    # Calculate the maximum length for each column to adjust widths
+    column_widths = [max(len(str(row[column_mapping[header]])) for row in data) for header in headers]
+
+    # Add the column headers (mapped names) as the first row
+    for col_idx, header in enumerate(headers):
+        label = tk.Label(label_frame, text=header, font=("Arial", 10, "bold"))
+        label.grid(row=0, column=col_idx, padx=5, pady=5)
+
+    # Add the rest of the CSV data as rows based on the column mapping
+    for row_idx, row in enumerate(data, start=1):
+        for col_idx, header in enumerate(headers):
+            # Get the index of the column role from the mapping
+            col_index = column_mapping[header]
+            val = row[col_index]
+            
+            # Adjust the column width based on the maximum length of the entries in that column
+            width = column_widths[col_idx] + 2  # Add some padding to the width
+            entry = Entry(label_frame, width=width)  # Create an entry widget for each cell
+            entry.grid(row=row_idx, column=col_idx, padx=1, pady=1)  # Position the entry widget
+            entry.insert(0, val)  # Insert cell data
+            entry.config(state='readonly')  # Make the cell read-only
+
+   # Update canvas size and scroll region
+    label_frame.update_idletasks()
+    canvas_width = label_frame.winfo_reqwidth()
+    canvas.config(width=canvas_width)
+    canvas.config(scrollregion=canvas.bbox("all"))
+
+    # Add a button for the user to proceed
+    continue_button = Button(new_window, text="Continue", command=new_window.destroy)
+    continue_button.pack(pady=10)
+
+#This function will add all the relevant columns to the df and process the description column for categorisation
+def format_csv():
+    return
+
+    
+    
+    
+    
+    
+
+#process the description strings and ensure columns are in the correct format
+def preprocess_file(filepath):
+    new_data = pd.read_csv(filepath)
+    
+    
+    
