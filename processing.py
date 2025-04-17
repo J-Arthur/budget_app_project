@@ -51,7 +51,7 @@ def display_column_mapping_ui(root,data):
     window.title("Map CSV Columns")
     window.geometry("1000x600")  # Set window size
 
-    options = ["Date", "Amount", "Description", "Balance"]  # Predefined column role options
+    options = ["date", "amount", "description", "balance"]  # Predefined column role options
     selected_types = [StringVar() for _ in data[0]]  # Create a StringVar for each column to track dropdown selection
 
     # Create dropdowns above each column to allow role assignment
@@ -156,18 +156,57 @@ def show_mapped_columns(data, column_mapping):
     continue_button.pack(pady=10)
 
 #This function will add all the relevant columns to the df and process the description column for categorisation
-def format_csv():
-    return
+def format_csv(data, column_mapping):
+    # Create a new DataFrame with the mapped columns
+    def create_mapped_dataframe(data: list, column_mapping: dict) -> pd.DataFrame:
+    # Reconstruct rows using the mapping
+        remapped_data = []
+        for row in data:
+            new_row = {header: row[idx] for header, idx in column_mapping.items()}
+            remapped_data.append(new_row)
 
-    
-    
-    
-    
+    # Create DataFrame from remapped data
+        new_transactions = pd.DataFrame(remapped_data)
+        return new_transactions
+    new_transactions = create_mapped_dataframe(data, column_mapping)
+    #add the required columns to the df.
+    new_transactions['processed_description'] = new_transactions['description']
+    new_transactions['sub_category'] = None
     
 
-#process the description strings and ensure columns are in the correct format
-def preprocess_file(filepath):
-    new_data = pd.read_csv(filepath)
+
+    def update_transaction_date(new_transactions):
+    
+        
+        def extract_date(description):
+            #take the last 10 characters of the description
+            potential_date = description[-10:]
+            #try to convert the last 10 characters to a date
+            try:
+                new_date = datetime.strptime(potential_date, '%d/%m/%Y')
+                return new_date
+            #if it fails, return None
+            except ValueError:
+                return None
+
+        # Apply the extract_date function to each row in the DataFrame and add a new column to hold returned data
+        new_transactions['new_date'] = new_transactions['description'].apply(extract_date)
+        
+        # Update the date_transaction column with the new_date where new_date is not null. If it is null, keep the original date_transaction
+        new_transactions['date_transaction'] = new_transactions['date_transaction'].where(new_transactions['new_date'].isnull(), new_transactions['new_date'])
+        # Drop the temporary new_date column
+        new_transactions.drop(columns=['new_date'], inplace=True)
+        
+        return new_transactions
+   
+    def remove_sequences(processed_description):
+        #define the sequences to remove
+        sequences_to_remove = ['xx', 'valuedate', 'aus', 'au', 'card']
+        #for each instance of processed_description, replace any of the sequences with a space 
+        for sequence in sequences_to_remove:
+            processed_description = processed_description.replace(sequence, '')
+        return processed_description
+    
     
     
     
