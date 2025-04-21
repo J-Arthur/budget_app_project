@@ -16,7 +16,6 @@ def center_window(win, width=800, height=600):
     
     win.geometry(f"{width}x{height}+{x}+{y}")
     
- 
 #select file to process & display in text box
 def open_file():
     filepath = filedialog.askopenfilename(
@@ -28,13 +27,11 @@ def open_file():
     with open(filepath, newline='', encoding='utf-8') as f:
         reader = csv.reader(f)
         data = list(reader)  # Read all rows into a list
-        
+        display_column_mapping_ui(root, data)
     if not data:  # If the CSV is empty, show an error message
         messagebox.showerror("Error", "The selected file is empty.")
         return
     
-    display_column_mapping_ui(root, data) 
-
 
 # create window. Frame for aranging widgets. Add a scroll bar and assign it to the text box
 root = Tk()
