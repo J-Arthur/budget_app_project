@@ -287,5 +287,55 @@ def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
     print("Descriptions processed")
     show_dataframe(new_transactions)
     return new_transactions
-    
-    
+
+# This function will be used to compare the processed_description with the list of stored
+# processed_descriptions and subcategory combos. 
+#If there is only one match, it will assign the subcategory to the transaction.
+#if there are mutiple matches it will list them in order of occurance and allow the user to select the appropriate match. 
+
+import sqlite3
+import pandas as pd
+
+def get_processed_description_stats():
+    # Step 1: Connect to the database
+    conn = sqlite3.connect('main.db')
+
+    # Step 2: Read the relevant data
+    query = """
+        SELECT processed_description, sub_category 
+        FROM main
+    """
+    df = pd.read_sql_query(query, conn)
+
+    # Step 3: Group by both columns and count occurrences
+    stats_df = (
+        df.groupby(['processed_description', 'sub_category'])
+        .size()
+        .reset_index(name='occurrences')
+    )
+
+    conn.close()
+    return stats_df
+
+def auto_categorize_transactions(new_transactions, stats_df):
+    for i, row in new_transactions.iterrows():
+        desc = row['processed_description']
+
+        # Filter stats_df for matches on processed_description
+        matches = stats_df[stats_df['processed_description'] == desc]
+
+        if len(matches) == 1:
+            # Step 2: Exactly one match, assign subcategory
+            subcat = matches.iloc[0]['subcategory']
+            new_transactions.at[i, 'subcategory'] = subcat
+
+        elif len(matches) == 0:
+            # Step 3: No matches, call manual assignment
+            new_transactions.at[i, 'subcategory'] = manually_assign(desc)
+
+        else:
+            # Step 4: Multiple matches found, require user input
+            new_transactions.at[i, 'subcategory'] = multiple_matches(desc, matches)
+
+    # Step 5: Display the updated DataFrame
+    show_dataframe(new_transactions)
