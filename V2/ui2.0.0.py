@@ -2,6 +2,7 @@ from tkinter import *
 from tkinter import filedialog, ttk, messagebox
 import csv
 from newprocessing2 import open_file
+from data_layout import on_startup
 
 #this finds the current monitors resolution and centers the window
 def center_window(win, width=800, height=600):
@@ -62,4 +63,6 @@ currentFile = Text(frameP, wrap= 'word', width= 40, height= 20, yscrollcommand=s
 currentFile.grid(row=1, column=2, columnspan= 3, padx=10, pady=10)
 currentFile.insert(END, "No file selected yet.")
 
+
+root.after(0, on_startup) #calls to check the db exists when program starts.
 root.mainloop()

@@ -186,7 +186,71 @@ def show_dataframe(df):
     canvas.config(scrollregion=canvas.bbox("all"))
 
     # Continue button
-    continue_button = Button(new_window, text="Continue", command=new_window.destroy)
+    def on_continue():
+        new_window.destroy()
+        compare_and_assign_subcategory(df, 'processed_description', db_path="main.db")
+    continue_button = Button(new_window, text="Continue", command=on_continue)
+    continue_button.pack(pady=10)
+
+    # Resize window to fit content
+    label_frame.update_idletasks()
+    canvas_width = label_frame.winfo_reqwidth()
+    canvas.config(width=canvas_width)
+    canvas.config(scrollregion=canvas.bbox("all"))
+
+def show_processed(df):
+    # Create a new window
+    new_window = Toplevel()
+    new_window.title("Processed DataFrame")
+
+    # Frame for the canvas and scrollbar
+    frame = tk.Frame(new_window)
+    frame.pack(padx=15, pady=15, fill=tk.BOTH, expand=True)
+
+    # Scrollable canvas
+    canvas = tk.Canvas(frame)
+    canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    bind_mousewheel(canvas, canvas)  # Bind mouse wheel for scrolling
+
+    scrollbar = Scrollbar(frame, orient="vertical", command=canvas.yview)
+    scrollbar.pack(side=tk.RIGHT, fill="y")
+
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    # Frame inside the canvas to hold the grid
+    label_frame = tk.Frame(canvas)
+    canvas.create_window((0, 0), window=label_frame, anchor="nw")
+
+    # Get column headers
+    headers = list(df.columns)
+
+    # Determine column widths based on max string length per column
+    column_widths = [max(df[col].astype(str).map(len).max(), len(col)) for col in df.columns]
+
+    # Display headers
+    for col_idx, header in enumerate(headers):
+        label = tk.Label(label_frame, text=header, font=("Arial", 10, "bold"))
+        label.grid(row=0, column=col_idx, padx=5, pady=5)
+
+    # Display data cells
+    for row_idx, row in enumerate(df.itertuples(index=False), start=1):
+        for col_idx, value in enumerate(row):
+            width = column_widths[col_idx] + 2
+            entry = Entry(label_frame, width=width)
+            entry.grid(row=row_idx, column=col_idx, padx=1, pady=1)
+            entry.insert(0, "" if pd.isna(value) else str(value))
+            entry.config(state='readonly')
+
+    # Update scroll region
+    label_frame.update_idletasks()
+    canvas.config(scrollregion=canvas.bbox("all"))
+
+    # Continue button
+    def on_continue():
+        new_window.destroy()
+        #finalise_and_report(df, db_path="main.db")
+    # This function will be called to finalise the data and report it.
+    continue_button = Button(new_window, text="Continue", command=on_continue)
     continue_button.pack(pady=10)
 
     # Resize window to fit content
@@ -272,13 +336,198 @@ def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
     show_dataframe(new_transactions)
     return new_transactions
 
-# Categorisation. 
-def function_B(df, row_idx, db_path="your_database.db"):
+# Categorisation.
+#This is the create new category function. 
+def add_new(db_path="main.db"):
+    # Fetch data from DB
+    conn = sqlite3.connect(db_path)
+    sectors_df = pd.read_sql_query("SELECT id, name FROM sector", conn)
+    categories_df = pd.read_sql_query("SELECT id, name, sector FROM category", conn)
+    subcategories_df = pd.read_sql_query("SELECT id, name, category FROM sub_category", conn)
+    conn.close()
+
+    # Setup window
+    window = tk.Toplevel()
+    window.title("Add New")
+
+    window.geometry("600x400")
+    window.update_idletasks()
+    w = window.winfo_width()
+    h = window.winfo_height()
+    x = (window.winfo_screenwidth() // 2) - (w // 2)
+    y = (window.winfo_screenheight() // 2) - (h // 2)
+    window.geometry(f"{w}x{h}+{x}+{y}")
+
+    # Layout grid
+    for i in range(3):
+        window.grid_rowconfigure(i, weight=1)
+        window.grid_columnconfigure(i, weight=1)
+
+    # --- LEFT: Dropdowns ---
+    selected_sector = tk.StringVar()
+    selected_category = tk.StringVar()
+    selected_subcategory = tk.StringVar()
+
+    sector_names = [""] + sectors_df["name"].tolist()
+    dropdown_sector = ttk.Combobox(window, values=sector_names, textvariable=selected_sector, state="readonly")
+    dropdown_sector.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_category = ttk.Combobox(window, values=[""], textvariable=selected_category, state="readonly")
+    dropdown_category.grid(row=1, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_subcategory = ttk.Combobox(window, values=[""], textvariable=selected_subcategory, state="readonly")
+    dropdown_subcategory.grid(row=2, column=0, padx=10, pady=10, sticky="ew")
+
+    def update_categories(event):
+        selected = selected_sector.get()
+        if selected:
+            sector_id = sectors_df.loc[sectors_df['name'] == selected, 'id'].values[0]
+            cats = categories_df[categories_df['sector'] == sector_id]['name'].tolist()
+            dropdown_category['values'] = [""] + cats
+        else:
+            dropdown_category['values'] = [""]
+        selected_category.set("")
+        selected_subcategory.set("")
+        dropdown_subcategory['values'] = [""]
+
+    def update_subcategories(event):
+        selected = selected_category.get()
+        if selected:
+            category_id = categories_df.loc[categories_df['name'] == selected, 'id'].values[0]
+            subs = subcategories_df[subcategories_df['category'] == category_id]['name'].tolist()
+            dropdown_subcategory['values'] = [""] + subs
+        else:
+            dropdown_subcategory['values'] = [""]
+        selected_subcategory.set("")
+
+    dropdown_sector.bind("<<ComboboxSelected>>", update_categories)
+    dropdown_category.bind("<<ComboboxSelected>>", update_subcategories)
+
+    # --- RIGHT: Input Sections ---
+    name1_var = tk.StringVar()
+    desc1_var = tk.StringVar()
+    is_income_var = tk.BooleanVar()
+
+    name2_var = tk.StringVar()
+    desc2_var = tk.StringVar()
+    is_essential_var = tk.BooleanVar()
+
+    name3_var = tk.StringVar()
+    desc3_var = tk.StringVar()
+
+    # Section 1
+    frame1 = tk.Frame(window)
+    frame1.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame1, text="Name & Description").pack()
+    tk.Entry(frame1, textvariable=name1_var).pack(fill="x")
+    tk.Entry(frame1, textvariable=desc1_var).pack(fill="x")
+    tk.Checkbutton(frame1, text="Is this income?", variable=is_income_var).pack()
+
+    # Section 2
+    frame2 = tk.Frame(window)
+    frame2.grid(row=1, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame2, text="Name & Description").pack()
+    tk.Entry(frame2, textvariable=name2_var).pack(fill="x")
+    tk.Entry(frame2, textvariable=desc2_var).pack(fill="x")
+    cb_essential = tk.Checkbutton(frame2, text="Is this an essential expense?", variable=is_essential_var)
+    cb_essential.pack()
+
+    def toggle_essential(*args):
+        if is_income_var.get():
+            cb_essential.config(state="disabled")
+            is_essential_var.set(False)
+        else:
+            cb_essential.config(state="normal")
+
+    is_income_var.trace_add("write", toggle_essential)
+
+    # Section 3
+    frame3 = tk.Frame(window)
+    frame3.grid(row=2, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame3, text="Name & Description").pack()
+    tk.Entry(frame3, textvariable=name3_var).pack(fill="x")
+    tk.Entry(frame3, textvariable=desc3_var).pack(fill="x")
+
+    # --- Save Button ---
+    def save():
+    # Collect current input values
+        sector_name = name1_var.get().strip()
+        sector_desc = desc1_var.get().strip()
+        is_income = is_income_var.get()
+
+        category_name = name2_var.get().strip()
+        category_desc = desc2_var.get().strip()
+        is_essential = is_essential_var.get()
+
+        subcat_name = name3_var.get().strip()
+        subcat_desc = desc3_var.get().strip()
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        owner_id = 1  # Replace with actual logic if needed
+        subcat_id = None
+
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+
+        # SECTION 1: Insert Sector
+        sector_id = None
+        if sector_name:
+            cursor.execute("""
+                INSERT INTO sector (name, description, date_created, owner, is_income)
+                VALUES (?, ?, ?, ?, ?)
+            """, (sector_name, sector_desc, now, owner_id, int(is_income)))
+            sector_id = cursor.lastrowid
+
+        # SECTION 2: Insert Category (only if name and sector exist)
+        category_id = None
+        if category_name and (sector_id or selected_sector.get()):
+            if not sector_id:
+                # Get sector_id from selected_sector dropdown
+                sector_id = sectors_df.loc[sectors_df['sector_name'] == selected_sector.get(), 'id'].values[0]
+
+            cursor.execute("""
+                INSERT INTO category (name, description, date_created, is_essential, sector, owner)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (category_name, category_desc, now, int(is_essential), sector_id, owner_id))
+            category_id = cursor.lastrowid
+
+        # SECTION 3: Insert Subcategory (only if name and category exist)
+        if subcat_name and (category_id or selected_category.get()):
+            if not category_id:
+                # Get category_id from selected_category dropdown
+                category_id = categories_df.loc[categories_df['category_name'] == selected_category.get(), 'id'].values[0]
+
+            cursor.execute("""
+                INSERT INTO sub_category (name, description, date_created, owner, category)
+                VALUES (?, ?, ?, ?, ?)
+            """, (subcat_name, subcat_desc, now, owner_id, category_id))
+            subcat_id = cursor.lastrowid
+
+        conn.commit()
+        conn.close()
+
+        subcat_id_container.append(subcat_id)  # Store in outer list
+        window.destroy()
+
+    subcat_id_container = []
+    save_btn = tk.Button(window, text="Save", command=save)
+    save_btn.place(relx=0.5, rely=1.0, anchor="s", y=-10)
+
+    window.mainloop()
+
+    return subcat_id_container[0] if subcat_id_container else None
+
+    save_btn = tk.Button(window, text="Save", command=save)
+    save_btn.place(relx=0.5, rely=1.0, anchor="s", y=-10)
+
+    window.mainloop()
+    
+def create_new_cat(df, row_idx, db_path="main.db"):
     # Connect to DB and fetch lookup tables
     conn = sqlite3.connect(db_path)
-    sectors_df = pd.read_sql_query("SELECT id, sector_name FROM sectors", conn)
-    categories_df = pd.read_sql_query("SELECT id, category_name, sector_id FROM categories", conn)
-    subcategories_df = pd.read_sql_query("SELECT id, subcategory_name, category_id FROM subcategories", conn)
+    sectors_df = pd.read_sql_query("SELECT id, name FROM sector", conn)
+    categories_df = pd.read_sql_query("SELECT id, name, sector FROM category", conn)
+    subcategories_df = pd.read_sql_query("SELECT id, name, category FROM sub_category", conn)
     conn.close()
 
     # Tkinter window
@@ -299,7 +548,7 @@ def function_B(df, row_idx, db_path="your_database.db"):
     # Sector dropdown
     tk.Label(window, text="Sector").pack()
     sector_dropdown = ttk.Combobox(window, textvariable=selected_sector, state="readonly")
-    sector_dropdown['values'] = sectors_df['sector_name'].tolist()
+    sector_dropdown['values'] = sectors_df['name'].tolist()
     sector_dropdown.pack(pady=5)
 
     # Category dropdown
@@ -315,8 +564,8 @@ def function_B(df, row_idx, db_path="your_database.db"):
     # Update category options when sector changes
     def update_categories(event):
         selected = selected_sector.get()
-        sector_id = sectors_df.loc[sectors_df['sector_name'] == selected, 'id'].values[0]
-        cat_options = categories_df[categories_df['sector_id'] == sector_id]['category_name'].tolist()
+        sector_id = sectors_df.loc[sectors_df['name'] == selected, 'id'].values[0]
+        cat_options = categories_df[categories_df['sector'] == sector_id]['name'].tolist()
         category_dropdown['values'] = cat_options
         selected_category.set('')
         selected_subcategory.set('')
@@ -325,8 +574,8 @@ def function_B(df, row_idx, db_path="your_database.db"):
     # Update subcategory options when category changes
     def update_subcategories(event):
         selected = selected_category.get()
-        category_id = categories_df.loc[categories_df['category_name'] == selected, 'id'].values[0]
-        subcat_options = subcategories_df[subcategories_df['category_id'] == category_id]['subcategory_name'].tolist()
+        category_id = categories_df.loc[categories_df['name'] == selected, 'id'].values[0]
+        subcat_options = subcategories_df[subcategories_df['category'] == category_id]['name'].tolist()
         subcategory_dropdown['values'] = subcat_options
         selected_subcategory.set('')
 
@@ -337,15 +586,98 @@ def function_B(df, row_idx, db_path="your_database.db"):
     def confirm_selection():
         selected_subcat = selected_subcategory.get()
         if selected_subcat:
-            subcat_id = subcategories_df.loc[subcategories_df['subcategory_name'] == selected_subcat, 'id'].values[0]
+            subcat_id = subcategories_df.loc[subcategories_df['name'] == selected_subcat, 'id'].values[0]
             df.at[row_idx, 'sub_category'] = subcat_id
         window.destroy()
-
+    def create_new():
+        window.destroy()
+        new_id = add_new()
+        if new_id:
+            df.at[row_idx, 'sub_category'] = new_id
     tk.Button(window, text="Confirm", command=confirm_selection).pack(pady=10)
+    tk.Button(window, text="Create New", command=create_new).pack(pady=10)
 
     window.mainloop()
+ 
+ #This function handles multiple matches. 
+def multi_match(df, row_idx, matches_df, db_path="main.db"):
+    window = tk.Toplevel()
+    window.title("Multiple Matches Found")
+
+    row = df.loc[row_idx]
+
+    # Display current row
+    tk.Label(window, text=f"Multiple matches for transaction:\n{row}", justify='left', font=('Arial', 10)).pack(pady=10)
+
+    # Frame for scrollable list of matches
+    list_frame = tk.Frame(window)
+    list_frame.pack(fill='both', expand=True)
+
+    canvas = tk.Canvas(list_frame)
+    scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=canvas.yview)
+    scrollable_frame = tk.Frame(canvas)
+
+    scrollable_frame.bind(
+        "<Configure>",
+        lambda e: canvas.configure(
+            scrollregion=canvas.bbox("all")
+        )
+    )
+
+    canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    canvas.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+
+    # Sort matches by occurrence count descending
+    matches_df = matches_df.sort_values(by="occurrence_count", ascending=False).reset_index(drop=True)
+
+    # Use IntVar to enforce single-selection
+    selected_index = tk.IntVar(value=-1)
+
+    def on_select():
+        continue_button.config(state="normal")
+
+    # Show each matching row with a checkbox
+    for i, match in matches_df.iterrows():
+        radio = tk.Radiobutton(
+            scrollable_frame,
+            text=f"{match.to_dict()}",
+            variable=selected_index,
+            value=i,
+            command=on_select,
+            anchor="w",
+            justify='left',
+            wraplength=600
+        )
+        radio.pack(fill='x', padx=10, pady=5)
+
+    # Button callbacks
+    def on_continue():
+        if selected_index.get() != -1:
+            chosen_row = matches_df.iloc[selected_index.get()]
+            df.at[row_idx, 'sub_category'] = chosen_row['sub_category_id']
+            window.destroy()
+
+    def on_choose_different():
+        window.destroy()
+        create_new_cat(df, row_idx, db_path)
+
+    # Bottom buttons
+    button_frame = tk.Frame(window)
+    button_frame.pack(pady=10)
+
+    continue_button = tk.Button(button_frame, text="Continue", state="disabled", command=on_continue)
+    continue_button.pack(side="left", padx=10)
+
+    alt_button = tk.Button(button_frame, text="Choose Different Category", command=on_choose_different)
+    alt_button.pack(side="left", padx=10)
+
+    window.mainloop()
+    
 #The first function will compare the processed description to the sub_category table and return the sub_category id.
-def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str, function_A, function_B) -> pd.DataFrame:
+def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str) -> pd.DataFrame:
     """
     Compare df[col_name] to 'description' in SQLite view description_summary.
     - If single match: assign sub_category_id to df['sub_category']
@@ -365,7 +697,7 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
     conn = sqlite3.connect(db_path)
     
     # Read entire view into a DataFrame for fast filtering
-    query = "SELECT description, sub_category_id FROM description_summary"
+    query = "SELECT processed_description, sub_category FROM description_summary"
     desc_summary_df = pd.read_sql_query(query, conn)
     conn.close()
     
@@ -374,18 +706,22 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
         val = row[col_name]
         
         # Find all matches in the view
-        matches = desc_summary_df[desc_summary_df['description'] == val]
+        matches = desc_summary_df[desc_summary_df['processed_description'] == val]
         
         if len(matches) == 1:
             # Single match: assign sub_category_id
-            df.at[idx, 'sub_category'] = matches.iloc[0]['sub_category_id']
+            df.at[idx, 'sub_category'] = matches.iloc[0]['sub_category']
         
         elif len(matches) == 0:
             # No match: call function_A
-            function_A(row)
+            create_new_cat(df,idx)
         
         else:
             # Multiple matches: call function_B
-            function_B(row, matches)
-    
+            multi_match(df, row, matches, db_path="main.db")
+    show_processed(df)
     return df
+
+#Finalisation & Report.
+#This function adds the new data to the db and refreshes the main view.
+

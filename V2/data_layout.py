@@ -5,7 +5,7 @@ import sqlite3
 # On start up check if database exists. If not create it. If it does pull main transaction list for home screen window. 
 # Also pull the 'combination' list for category mapping.
 
-def create_main():
+def on_startup():
     conn = sqlite3.connect('main.db')
     c = conn.cursor()
     # Create table if it doesn't exist
@@ -47,7 +47,7 @@ def create_main():
                     description TEXT,
                     date_created TEXT,
                     is_essential BOOLEAN,
-                    sector TEXT,
+                    sector INTEGER,
                     owner INTEGER,
                     FOREIGN KEY (sector) REFERENCES sector(id),
                     FOREIGN KEY (owner) REFERENCES users(id)
@@ -69,7 +69,7 @@ def create_main():
                   sub_category,
                   COUNT(*) AS occurrence_count
             FROM 
-                  transactions
+                  main
             GROUP BY 
                   processed_description, sub_category
             """)
