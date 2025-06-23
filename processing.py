@@ -9,7 +9,7 @@ import re
 from tkinter import Toplevel, StringVar, Entry, Button, messagebox, ttk, filedialog, Frame, Label, Scrollbar, Canvas
 import tkinter as tk
 from datetime import datetime, date
-from fundamentals import bind_mousewheel
+from V2.fundamentals import bind_mousewheel
 #this new function is currently a test for an auto guesser. Its not working properly at the moment.
 def auto_assign_columns(data: list) -> dict:
     df = pd.DataFrame(data[:2])  # Use only the first 2 rows, no headers assumed

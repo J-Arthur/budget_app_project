@@ -62,5 +62,16 @@ def create_main():
                     is_income BOOLEAN,
                     FOREIGN KEY (owner) REFERENCES users(id)
               )''')
+    c.execute("""
+            CREATE VIEW IF NOT EXISTS description_summary AS
+            SELECT 
+                  processed_description,
+                  sub_category,
+                  COUNT(*) AS occurrence_count
+            FROM 
+                  transactions
+            GROUP BY 
+                  processed_description, sub_category
+            """)
     conn.commit()
     conn.close()
