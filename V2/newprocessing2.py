@@ -1,5 +1,6 @@
 #this contains all the functions to be called by "main"
 #for processing new data.
+#from curses import window
 import pandas as pd
 import sqlite3
 import csv
@@ -343,10 +344,14 @@ def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
 def add_new(db_path="main.db"):
     # Fetch data from DB
     conn = sqlite3.connect(db_path)
-    sectors_df = pd.read_sql_query("SELECT id, name FROM sector", conn)
-    categories_df = pd.read_sql_query("SELECT id, name, sector FROM category", conn)
-    subcategories_df = pd.read_sql_query("SELECT id, name, category FROM sub_category", conn)
+    lookup = {
+        'sectors_df': pd.read_sql_query("SELECT id, name FROM sector", conn),
+        'categories_df': pd.read_sql_query("SELECT id, name, sector FROM category", conn),
+        'subcategories_df': pd.read_sql_query("SELECT id, name, category FROM sub_category", conn),
+    }
     conn.close()
+    lookup['categories_df']['sector'] = lookup['categories_df']['sector'].astype(str).astype(int)
+    lookup['subcategories_df']['category'] = lookup['subcategories_df']['category'].astype(str).astype(int)
 
     window = tk.Toplevel()
     window.title("Add New")
@@ -372,7 +377,116 @@ def add_new(db_path="main.db"):
     name3_var = tk.StringVar()
     desc3_var = tk.StringVar()
 
-    # UI elements omitted for brevity, unchanged...
+    # Layout grid
+    for i in range(3):
+        window.grid_rowconfigure(i, weight=1)
+        window.grid_columnconfigure(i, weight=1)
+
+    # --- LEFT: Dropdowns ---
+    selected_sector = tk.StringVar()
+    selected_category = tk.StringVar()
+    selected_subcategory = tk.StringVar()
+
+    sector_names = [""] + lookup['sectors_df']["name"].tolist()
+    dropdown_sector = ttk.Combobox(window, values=sector_names, textvariable=selected_sector, state="readonly")
+    dropdown_sector.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_category = ttk.Combobox(window, values=[""], textvariable=selected_category, state="readonly")
+    dropdown_category.grid(row=1, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_subcategory = ttk.Combobox(window, values=[""], textvariable=selected_subcategory, state="readonly")
+    dropdown_subcategory.grid(row=2, column=0, padx=10, pady=10, sticky="ew")
+
+    # Update category options when sector changes
+    def update_categories(event=None):
+        selected = selected_sector.get()
+        print("Selected Sector:", selected)
+        print(lookup['categories_df'])
+        print(lookup['subcategories_df'])
+        print(lookup['sectors_df'])
+        if not selected:
+            dropdown_category['values'] = []
+            return
+
+        matches = lookup['sectors_df'].loc[lookup['sectors_df']['name'] == selected, 'id']
+        if matches.empty:
+            dropdown_category['values'] = []
+            return
+
+        sector_id = int(matches.values[0])
+        cat_df = lookup['categories_df'][lookup['categories_df']['sector'] == sector_id]
+        print("Matching Categories:\n", cat_df)
+
+        cat_options = cat_df['name'].tolist()
+        dropdown_category['values'] = cat_options or ['(no matches)']
+        selected_category.set('')
+        selected_subcategory.set('')
+        dropdown_subcategory['values'] = []
+
+    # Update subcategory options when category changes
+    def update_subcategories(event=None):
+        selected = selected_category.get()
+        if not selected:
+            dropdown_subcategory['values'] = []
+            return
+
+        matches = lookup['categories_df'].loc[lookup['categories_df']['name'] == selected, 'id']
+        if matches.empty:
+            dropdown_subcategory['values'] = []
+            return
+
+        category_id = int(matches.values[0])
+        sub_df = lookup['subcategories_df'][lookup['subcategories_df']['category'] == category_id]
+        sub_options = sub_df['name'].tolist()
+        dropdown_subcategory['values'] = sub_options or ['(no matches)']
+
+    dropdown_sector.bind("<<ComboboxSelected>>", update_categories)
+    dropdown_category.bind("<<ComboboxSelected>>", update_subcategories)
+
+    # --- RIGHT: Input Sections ---
+    name1_var = tk.StringVar()
+    desc1_var = tk.StringVar()
+    is_income_var = tk.BooleanVar()
+
+    name2_var = tk.StringVar()
+    desc2_var = tk.StringVar()
+    is_essential_var = tk.BooleanVar()
+
+    name3_var = tk.StringVar()
+    desc3_var = tk.StringVar()
+
+    # Section 1
+    frame1 = tk.Frame(window)
+    frame1.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame1, text="Name & Description").pack()
+    tk.Entry(frame1, textvariable=name1_var).pack(fill="x")
+    tk.Entry(frame1, textvariable=desc1_var).pack(fill="x")
+    tk.Checkbutton(frame1, text="Is this income?", variable=is_income_var).pack()
+
+    # Section 2
+    frame2 = tk.Frame(window)
+    frame2.grid(row=1, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame2, text="Name & Description").pack()
+    tk.Entry(frame2, textvariable=name2_var).pack(fill="x")
+    tk.Entry(frame2, textvariable=desc2_var).pack(fill="x")
+    cb_essential = tk.Checkbutton(frame2, text="Is this an essential expense?", variable=is_essential_var)
+    cb_essential.pack()
+
+    def toggle_essential(*args):
+        if is_income_var.get():
+            cb_essential.config(state="disabled")
+            is_essential_var.set(False)
+        else:
+            cb_essential.config(state="normal")
+
+    is_income_var.trace_add("write", toggle_essential)
+
+    # Section 3
+    frame3 = tk.Frame(window)
+    frame3.grid(row=2, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame3, text="Name & Description").pack()
+    tk.Entry(frame3, textvariable=name3_var).pack(fill="x")
+    tk.Entry(frame3, textvariable=desc3_var).pack(fill="x")
 
     def save():
         sector_name = name1_var.get().strip()
@@ -401,7 +515,7 @@ def add_new(db_path="main.db"):
         category_id = None
         if category_name and (sector_id or selected_sector.get()):
             if not sector_id:
-                sector_id = sectors_df.loc[sectors_df['name'] == selected_sector.get(), 'id'].values[0]
+                sector_id = lookup['sectors_df'].loc[lookup['sectors_df']['name'] == selected_sector.get(), 'id'].values[0]
             cursor.execute("""
                 INSERT INTO category (name, description, date_created, is_essential, sector, owner)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -410,7 +524,7 @@ def add_new(db_path="main.db"):
 
         if subcat_name and (category_id or selected_category.get()):
             if not category_id:
-                category_id = categories_df.loc[categories_df['name'] == selected_category.get(), 'id'].values[0]
+                category_id = lookup['categories_df'].loc[lookup['categories_df']['name'] == selected_category.get(), 'id'].values[0]
             cursor.execute("""
                 INSERT INTO sub_category (name, description, date_created, owner, category)
                 VALUES (?, ?, ?, ?, ?)
@@ -421,9 +535,21 @@ def add_new(db_path="main.db"):
         window.destroy()  # Exit after insertion only
 
     tk.Button(window, text="Save", command=save).place(relx=0.5, rely=1.0, anchor="s", y=-10)
-    window.mainloop()
+    window.grab_set()  # Make this window modal
+    window.wait_window()  # Wait for the window to close before continuing
 
-    
+def add_new_combo_from_row(desc_summary_df: pd.DataFrame, df: pd.DataFrame, row_idx: int) -> pd.DataFrame:
+        processed_desc = df.at[row_idx, 'processed_description']
+        subcat_id = df.at[row_idx, 'sub_category']
+
+        new_row = {
+            'processed_description': processed_desc,
+            'sub_category': subcat_id,
+            'count': 1
+        }
+        return pd.concat([desc_summary_df, pd.DataFrame([new_row])], ignore_index=True)
+
+
 def manual_assign(df, row_idx, db_path="main.db"):
     # Connect to DB and fetch lookup tables
     conn = sqlite3.connect(db_path)
@@ -520,6 +646,7 @@ def manual_assign(df, row_idx, db_path="main.db"):
                 lookup['subcategories_df']['name'] == selected_subcat, 'id'
             ].values[0]
             df.at[row_idx, 'sub_category'] = subcat_id  # ✅ assign directly to df
+            
             window.destroy()
 
     def create_new():
@@ -529,7 +656,9 @@ def manual_assign(df, row_idx, db_path="main.db"):
         lookup['categories_df'] = pd.read_sql_query("SELECT id, name, sector FROM category", conn)
         lookup['subcategories_df'] = pd.read_sql_query("SELECT id, name, category FROM sub_category", conn)
         conn.close()
-
+        lookup['categories_df']['sector'] = lookup['categories_df']['sector'].astype(str).astype(int)
+        lookup['subcategories_df']['category'] = lookup['subcategories_df']['category'].astype(str).astype(int)
+        
         # Update sector dropdown and reset selections
         sector_dropdown['values'] = lookup['sectors_df']['name'].tolist()
         selected_sector.set('')
@@ -540,7 +669,9 @@ def manual_assign(df, row_idx, db_path="main.db"):
     tk.Button(window, text="Confirm", command=confirm_selection).pack(pady=10)
     tk.Button(window, text="Create New", command=create_new).pack(pady=10)
 
-    window.mainloop()
+    window.grab_set()
+    window.wait_window()
+
  
  #This function handles multiple matches. 
 def multi_match(df, row_idx, matches_df, db_path="main.db"):
@@ -644,6 +775,7 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
     desc_summary_df = pd.read_sql_query(query, conn)
     conn.close()
     
+        
     
     for idx, row in df.iterrows():
         val = row[col_name]
@@ -657,7 +789,7 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
         
         elif len(matches) == 0:
             manual_assign(df, idx, db_path)
-        
+            desc_summary_df = add_new_combo_from_row(desc_summary_df, df, idx)
         else:
             # Multiple matches: call function_B
             multi_match(df, row, matches, db_path="main.db")
@@ -665,5 +797,4 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
     return df
 
 #Finalisation & Report.
-#This function adds the new data to the db and refreshes the main view.
-
+#This function adds the new data to the db and refreshes the main view
