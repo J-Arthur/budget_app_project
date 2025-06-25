@@ -1,0 +1,186 @@
+def add_new(db_path="main.db"):
+    # Fetch data from DB
+    conn = sqlite3.connect(db_path)
+    sectors_df = pd.read_sql_query("SELECT id, name FROM sector", conn)
+    categories_df = pd.read_sql_query("SELECT id, name, sector FROM category", conn)
+    subcategories_df = pd.read_sql_query("SELECT id, name, category FROM sub_category", conn)
+    conn.close()
+
+    # Setup window
+    window = tk.Toplevel()
+    window.title("Add New")
+
+    window.geometry("600x400")
+    window.update_idletasks()
+    w = window.winfo_width()
+    h = window.winfo_height()
+    x = (window.winfo_screenwidth() // 2) - (w // 2)
+    y = (window.winfo_screenheight() // 2) - (h // 2)
+    window.geometry(f"{w}x{h}+{x}+{y}")
+
+    # Layout grid
+    for i in range(3):
+        window.grid_rowconfigure(i, weight=1)
+        window.grid_columnconfigure(i, weight=1)
+
+    # --- LEFT: Dropdowns ---
+    selected_sector = tk.StringVar()
+    selected_category = tk.StringVar()
+    selected_subcategory = tk.StringVar()
+
+    sector_names = [""] + sectors_df["name"].tolist()
+    dropdown_sector = ttk.Combobox(window, values=sector_names, textvariable=selected_sector, state="readonly")
+    dropdown_sector.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_category = ttk.Combobox(window, values=[""], textvariable=selected_category, state="readonly")
+    dropdown_category.grid(row=1, column=0, padx=10, pady=10, sticky="ew")
+
+    dropdown_subcategory = ttk.Combobox(window, values=[""], textvariable=selected_subcategory, state="readonly")
+    dropdown_subcategory.grid(row=2, column=0, padx=10, pady=10, sticky="ew")
+
+    def update_categories(event):
+        selected = selected_sector.get()
+        if selected:
+            sector_id = sectors_df.loc[sectors_df['name'] == selected, 'id'].values[0]
+            cats = categories_df[categories_df['sector'] == sector_id]['name'].tolist()
+            dropdown_category['values'] = [""] + cats
+        else:
+            dropdown_category['values'] = [""]
+        selected_category.set("")
+        selected_subcategory.set("")
+        dropdown_subcategory['values'] = [""]
+
+    def update_subcategories(event):
+        selected = selected_category.get()
+        if selected:
+            category_id = categories_df.loc[categories_df['name'] == selected, 'id'].values[0]
+            subs = subcategories_df[subcategories_df['category'] == category_id]['name'].tolist()
+            dropdown_subcategory['values'] = [""] + subs
+        else:
+            dropdown_subcategory['values'] = [""]
+        selected_subcategory.set("")
+
+    dropdown_sector.bind("<<ComboboxSelected>>", update_categories)
+    dropdown_category.bind("<<ComboboxSelected>>", update_subcategories)
+
+    # --- RIGHT: Input Sections ---
+    name1_var = tk.StringVar()
+    desc1_var = tk.StringVar()
+    is_income_var = tk.BooleanVar()
+
+    name2_var = tk.StringVar()
+    desc2_var = tk.StringVar()
+    is_essential_var = tk.BooleanVar()
+
+    name3_var = tk.StringVar()
+    desc3_var = tk.StringVar()
+
+    # Section 1
+    frame1 = tk.Frame(window)
+    frame1.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame1, text="Name & Description").pack()
+    tk.Entry(frame1, textvariable=name1_var).pack(fill="x")
+    tk.Entry(frame1, textvariable=desc1_var).pack(fill="x")
+    tk.Checkbutton(frame1, text="Is this income?", variable=is_income_var).pack()
+
+    # Section 2
+    frame2 = tk.Frame(window)
+    frame2.grid(row=1, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame2, text="Name & Description").pack()
+    tk.Entry(frame2, textvariable=name2_var).pack(fill="x")
+    tk.Entry(frame2, textvariable=desc2_var).pack(fill="x")
+    cb_essential = tk.Checkbutton(frame2, text="Is this an essential expense?", variable=is_essential_var)
+    cb_essential.pack()
+
+    def toggle_essential(*args):
+        if is_income_var.get():
+            cb_essential.config(state="disabled")
+            is_essential_var.set(False)
+        else:
+            cb_essential.config(state="normal")
+
+    is_income_var.trace_add("write", toggle_essential)
+
+    # Section 3
+    frame3 = tk.Frame(window)
+    frame3.grid(row=2, column=1, sticky="nsew", padx=10, pady=10)
+    tk.Label(frame3, text="Name & Description").pack()
+    tk.Entry(frame3, textvariable=name3_var).pack(fill="x")
+    tk.Entry(frame3, textvariable=desc3_var).pack(fill="x")
+
+    # --- Save Button ---
+    def save():
+    # Collect current input values
+        sector_name = name1_var.get().strip()
+        sector_desc = desc1_var.get().strip()
+        is_income = is_income_var.get()
+
+        category_name = name2_var.get().strip()
+        category_desc = desc2_var.get().strip()
+        is_essential = is_essential_var.get()
+
+        subcat_name = name3_var.get().strip()
+        subcat_desc = desc3_var.get().strip()
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        owner_id = 1  # Replace with actual logic if needed
+        subcat_id = None
+
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+
+        # SECTION 1: Insert Sector
+        sector_id = None
+        if sector_name:
+            cursor.execute("""
+                INSERT INTO sector (name, description, date_created, owner, is_income)
+                VALUES (?, ?, ?, ?, ?)
+            """, (sector_name, sector_desc, now, owner_id, int(is_income)))
+            sector_id = cursor.lastrowid
+
+        # SECTION 2: Insert Category (only if name and sector exist)
+        category_id = None
+        if category_name and (sector_id or selected_sector.get()):
+            if not sector_id:
+                # Get sector_id from selected_sector dropdown
+                sector_id = sectors_df.loc[sectors_df['sector_name'] == selected_sector.get(), 'id'].values[0]
+
+            cursor.execute("""
+                INSERT INTO category (name, description, date_created, is_essential, sector, owner)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (category_name, category_desc, now, int(is_essential), sector_id, owner_id))
+            category_id = cursor.lastrowid
+
+        # SECTION 3: Insert Subcategory (only if name and category exist)
+        if subcat_name and (category_id or selected_category.get()):
+            if not category_id:
+                # Get category_id from selected_category dropdown
+                category_id = categories_df.loc[categories_df['category_name'] == selected_category.get(), 'id'].values[0]
+
+            cursor.execute("""
+                INSERT INTO sub_category (name, description, date_created, owner, category)
+                VALUES (?, ?, ?, ?, ?)
+            """, (subcat_name, subcat_desc, now, owner_id, category_id))
+            subcat_id = cursor.lastrowid
+
+        conn.commit()
+        conn.close()
+
+        subcat_id_container.append(subcat_id)  # Store in outer list
+        window.destroy()
+
+    subcat_id_container = []
+    save_btn = tk.Button(window, text="Save", command=save)
+    save_btn.place(relx=0.5, rely=1.0, anchor="s", y=-10)
+
+    window.mainloop()
+
+    return subcat_id_container[0] if subcat_id_container else None
+
+    save_btn = tk.Button(window, text="Save", command=save)
+    save_btn.place(relx=0.5, rely=1.0, anchor="s", y=-10)
+
+    window.mainloop()
+    
+    
+    
