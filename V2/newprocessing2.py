@@ -12,6 +12,8 @@ import tkinter as tk
 from datetime import datetime, date
 from fundamentals import bind_mousewheel
 
+## OPEN AND PREPARE FILE ##
+## CSV IN
 #opens the Windowsfile selection option.
 def open_file(root):
     filepath = filedialog.askopenfilename(
@@ -27,12 +29,111 @@ def open_file(root):
     if not data:  # If the CSV is empty, show an error message
         messagebox.showerror("Error", "The selected file is empty.")
         return
-    
+##CREATE ACCOUNT IF NONE##
+def create_account(parent_window):
+    """
+    Opens a modal window to create a new account and save it to the database.
+    """
+    window = Toplevel(parent_window)
+    window.transient(parent_window)
+    window.title("Create New Account")
+    window.geometry("400x200")
+
+    # Center the window relative to the parent
+    window.update_idletasks()
+    parent_x = parent_window.winfo_x()
+    parent_y = parent_window.winfo_y()
+    parent_w = parent_window.winfo_width()
+    parent_h = parent_window.winfo_height()
+    w = 400
+    h = 200
+    x = parent_x + (parent_w // 2) - (w // 2)
+    y = parent_y + (parent_h // 2) - (h // 2)
+    window.geometry(f"{w}x{h}+{x}+{y}")
+
+    # --- Widgets ---
+    frame = Frame(window, padx=15, pady=15)
+    frame.pack(fill="both", expand=True)
+
+    Label(frame, text="Account Name:").grid(row=0, column=0, sticky="w", pady=5)
+    name_var = tk.StringVar()
+    name_entry = Entry(frame, textvariable=name_var, width=40)
+    name_entry.grid(row=0, column=1, sticky="ew")
+    name_entry.focus_set()
+
+    Label(frame, text="Description:").grid(row=1, column=0, sticky="w", pady=5)
+    desc_var = tk.StringVar()
+    desc_entry = Entry(frame, textvariable=desc_var, width=40)
+    desc_entry.grid(row=1, column=1, sticky="ew")
+
+    frame.columnconfigure(1, weight=1)
+
+    def save_account():
+        name = name_var.get().strip()
+        description = desc_var.get().strip()
+
+        if not name:
+            messagebox.showwarning("Input Error", "Account name cannot be empty.", parent=window)
+            return
+
+        try:
+            conn = sqlite3.connect('main.db')
+            cursor = conn.cursor()
+            owner_id = 1  # Assuming owner_id is 1 for now
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+            cursor.execute("INSERT INTO accounts (name, description, date_created, owner) VALUES (?, ?, ?, ?)",
+                           (name, description, now, owner_id))
+            conn.commit()
+            conn.close()
+            window.destroy()
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Duplicate Error", f"An account with the name '{name}' already exists.", parent=window)
+        except sqlite3.Error as e:
+            messagebox.showerror("Database Error", f"Failed to create account: {e}", parent=window)
+
+    Button(window, text="Save Account", command=save_account).pack(pady=10)
+    window.grab_set()
+    parent_window.wait_window(window)
+
+##ASSIGN COLUMN NAMES AND ACCOUNT ##
+## CONNECT TO DB, ADD COLUMN, ADD HEADERS   
 # Takes in CSV and displays + prompts for column names. 
 def display_column_mapping_ui(root,data):
     window = Toplevel(root)  # Create a new window
+    window.transient(root) # Keep this window on top of the main one
     window.title("Map CSV Columns")
     window.geometry("1000x600")  # Set window size
+
+    def fetch_accounts():
+        """Fetches account names from the database."""
+        try:
+            conn = sqlite3.connect('main.db')
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, name FROM accounts")
+            accounts = cursor.fetchall()
+            print(accounts)  # Debugging line to check fetched accounts
+            conn.close()
+            return accounts
+        except sqlite3.Error as e:
+            messagebox.showerror("Database Error", f"Could not fetch accounts: {e}", parent=window)
+            return []
+
+    accounts = fetch_accounts()
+    print(accounts)  # Debugging line to check fetched accounts
+    account_names = [name for (id,name) in accounts]
+
+    if not account_names:
+        if messagebox.askyesno("No Accounts Found", "No accounts are set up. Would you like to create one now?", parent=window):
+            create_account(window)
+            accounts = fetch_accounts()
+            account_names = [name for (id,name) in accounts]
+            if not account_names:
+                window.destroy()
+                return
+        else:
+            window.destroy()
+            return
 
     options = ["date", "amount", "description", "balance"]  # Predefined column role options
     selected_types = [StringVar() for _ in data[0]]  # Create a StringVar for each column to track dropdown selection
@@ -50,37 +151,50 @@ def display_column_mapping_ui(root,data):
             entry.insert(0, val)  # Insert cell data
             entry.config(state='readonly')  # Make the cell read-only
 
+    # --- Frame for additional options like account selection ---
+    extra_options_frame = Frame(window)
+    extra_options_frame.grid(row=21, column=0, columnspan=len(data[0]), pady=10, sticky="w", padx=5)
+
+    # Account selection dropdown
+    Label(extra_options_frame, text="Assign to Account:").grid(row=0, column=0)
+    selected_account = StringVar()
+    account_dropdown = ttk.Combobox(extra_options_frame, textvariable=selected_account, values=account_names, state="readonly", width=30)
+    account_dropdown.grid(row=0, column=1, padx=5)
+
     # Function to validate that each column has a role assigned before continuing
     def validate_and_continue():
         selections = [var.get() for var in selected_types]  # Get selected role for each column
+        account_name = selected_account.get()
+
         if "" in selections:  # If any dropdown is not selected, warn the user
             messagebox.showwarning("Incomplete", "Please assign all column roles before continuing.")
             return
         
+        if not account_name:
+            messagebox.showwarning("Incomplete", "Please select an account for these transactions.")
+            return
+
         if len(set(selections)) != len(selections):
             messagebox.showwarning("Duplicate Assignment", "Each column role must be unique.")
             return
-
+        account_id = None
+        for acc_id, acc_name in accounts:
+            if acc_name == account_name:
+                account_id = acc_id
+                break
         column_mapping = {role: index for index, role in enumerate(selections)}  # Create mapping dictionary
         window.destroy()  # Close the mapping window
-        messagebox.showinfo("Confirmed", f"Mapping: {selections}")  # Display the selected mapping
         # Here you can add logic to process the CSV using the provided column mapping
-        show_mapped_columns(data, column_mapping)
-
-        for row in data:
-            date = row[column_mapping.get("date")]
-            amount = row[column_mapping.get("amount")]
-            description = row[column_mapping.get("description")]
-            balance = row[column_mapping.get("balance")]
-            print(date, amount, description, balance)
+        show_mapped_columns(data, column_mapping, account_id)
     
 
     # Add a continue button to finalize mapping
     continue_btn = Button(window, text="Continue", command=validate_and_continue)
-    continue_btn.grid(row=21, column=0, columnspan=len(data[0]), pady=10)  # Span across all columns
- 
+    continue_btn.grid(row=22, column=0, columnspan=len(data[0]), pady=10)  # Span across all columns
+
+## DISPLAY VARIOUS POINTS IN PROCESSING ##
 #Creates a new window with the mapped columns.
-def show_mapped_columns(data, column_mapping):
+def show_mapped_columns(data, column_mapping, account_id):
     # Create a new window
     new_window = Toplevel()
     new_window.title("Mapped CSV Data with Headers")
@@ -92,7 +206,7 @@ def show_mapped_columns(data, column_mapping):
     # Create a canvas for scrollable area
     canvas = tk.Canvas(frame)
     canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    bind_mousewheel(canvas, canvas)  # Bind mouse wheel for scrolling
+    bind_mousewheel(canvas)  # Bind mouse wheel for scrolling
     # Create a scrollbar for the canvas
     scrollbar = Scrollbar(frame, orient="vertical", command=canvas.yview)
     scrollbar.pack(side=tk.RIGHT, fill="y")
@@ -135,7 +249,7 @@ def show_mapped_columns(data, column_mapping):
     canvas.config(scrollregion=canvas.bbox("all"))
     def proceed():
         new_window.destroy()
-        format_csv(data, column_mapping)
+        format_csv(data, column_mapping, account_id)
     # Add a button for the user to proceed
     continue_button = Button(new_window, text="Continue to Processing", command=proceed)
     continue_button.pack(pady=10)
@@ -153,7 +267,7 @@ def show_dataframe(df):
     # Scrollable canvas
     canvas = tk.Canvas(frame)
     canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    bind_mousewheel(canvas, canvas)  # Bind mouse wheel for scrolling
+    bind_mousewheel(canvas)  # Bind mouse wheel for scrolling
 
     scrollbar = Scrollbar(frame, orient="vertical", command=canvas.yview)
     scrollbar.pack(side=tk.RIGHT, fill="y")
@@ -213,7 +327,7 @@ def show_processed(df):
     # Scrollable canvas
     canvas = tk.Canvas(frame)
     canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    bind_mousewheel(canvas, canvas)  # Bind mouse wheel for scrolling
+    bind_mousewheel(canvas)  # Bind mouse wheel for scrolling
 
     scrollbar = Scrollbar(frame, orient="vertical", command=canvas.yview)
     scrollbar.pack(side=tk.RIGHT, fill="y")
@@ -262,9 +376,11 @@ def show_processed(df):
     canvas.config(width=canvas_width)
     canvas.config(scrollregion=canvas.bbox("all"))
 
+##FORMATING FOR CATEGORISATION##
+## CSV --> DF, PULL VIEW DF, ADD COLUMNS,
+## REMOVE SEQUENCES, PAD DESCRIPTION, CONVERT DATE
 #Converts the list and column dict to a pandas dataframe and formats it for processing.
-#adds columns needed to match db.
-def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
+def format_csv(data: list, column_mapping: dict, account_id: int) -> pd.DataFrame:
     today = date.today()
     # Create a new DataFrame with the mapped columns
     def create_mapped_dataframe(data: list, column_mapping: dict) -> pd.DataFrame:
@@ -317,7 +433,7 @@ def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
     new_transactions['processed_description'] = new_transactions['description'].str.lower()
     new_transactions['sub_category'] = None
     new_transactions['date_processed'] = today.isoformat()
-    new_transactions['author'] = None
+    new_transactions['account'] = account_id #Add the new column with the selected account.
     print(new_transactions.head())
     #convert the date column to datetime format to allow for uploadin to the db 
     new_transactions['date'] = pd.to_datetime(new_transactions['date'], format='%d/%m/%Y')
@@ -339,7 +455,8 @@ def format_csv(data: list, column_mapping: dict) -> pd.DataFrame:
     show_dataframe(new_transactions)
     return new_transactions
 
-# Categorisation.
+## CATEGORISATION ##
+## NEW CATEGORY CREATION
 #This is the create new category function. 
 def add_new(db_path="main.db"):
     # Fetch data from DB
@@ -537,19 +654,27 @@ def add_new(db_path="main.db"):
     tk.Button(window, text="Save", command=save).place(relx=0.5, rely=1.0, anchor="s", y=-10)
     window.grab_set()  # Make this window modal
     window.wait_window()  # Wait for the window to close before continuing
-
+## UPDATE VIEW DF WITH NEW CATEGORY INSTANCE ##
 def add_new_combo_from_row(desc_summary_df: pd.DataFrame, df: pd.DataFrame, row_idx: int) -> pd.DataFrame:
         processed_desc = df.at[row_idx, 'processed_description']
         subcat_id = df.at[row_idx, 'sub_category']
 
+            # Check if the combination already exists
+        exists = (
+        (desc_summary_df['processed_description'] == processed_desc) &
+        (desc_summary_df['sub_category'] == subcat_id)
+    ).any()
+
+        if exists:
+            return desc_summary_df  # Do nothing, return original
         new_row = {
             'processed_description': processed_desc,
             'sub_category': subcat_id,
-            'count': 1
+            'occurrence_count': 1
         }
         return pd.concat([desc_summary_df, pd.DataFrame([new_row])], ignore_index=True)
 
-
+## MANUALY SELECT CATEGORY ##
 def manual_assign(df, row_idx, db_path="main.db"):
     # Connect to DB and fetch lookup tables
     conn = sqlite3.connect(db_path)
@@ -680,10 +805,10 @@ def multi_match(df, row_idx, matches_df, db_path="main.db"):
 
     row = df.loc[row_idx]
 
-    # Display current row
+    # Description of the row in question
     tk.Label(window, text=f"Multiple matches for transaction:\n{row}", justify='left', font=('Arial', 10)).pack(pady=10)
 
-    # Frame for scrollable list of matches
+    # Scrollable frame
     list_frame = tk.Frame(window)
     list_frame.pack(fill='both', expand=True)
 
@@ -693,62 +818,65 @@ def multi_match(df, row_idx, matches_df, db_path="main.db"):
 
     scrollable_frame.bind(
         "<Configure>",
-        lambda e: canvas.configure(
-            scrollregion=canvas.bbox("all")
-        )
+        lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
     )
 
     canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
     canvas.configure(yscrollcommand=scrollbar.set)
-
     canvas.pack(side="left", fill="both", expand=True)
     scrollbar.pack(side="right", fill="y")
 
-    # Sort matches by occurrence count descending
+    # Sort by occurrence count
     matches_df = matches_df.sort_values(by="occurrence_count", ascending=False).reset_index(drop=True)
 
-    # Use IntVar to enforce single-selection
-    selected_index = tk.IntVar(value=-1)
+    selected_index = tk.IntVar(value=-1)  # No default selection
+    
 
     def on_select():
-        continue_button.config(state="normal")
+        select_button.config(state="normal")
 
-    # Show each matching row with a checkbox
+    # Display radio buttons for single selection
     for i, match in matches_df.iterrows():
         radio = tk.Radiobutton(
             scrollable_frame,
-            text=f"{match.to_dict()}",
+            text=f"Subcategory ID: {match['sub_category']} | Occurrences: {match['occurrence_count']}",
             variable=selected_index,
             value=i,
             command=on_select,
             anchor="w",
-            justify='left',
+            justify="left",
             wraplength=600
         )
-        radio.pack(fill='x', padx=10, pady=5)
+        radio.pack(fill="x", padx=10, pady=4)
 
-    # Button callbacks
-    def on_continue():
-        if selected_index.get() != -1:
-            chosen_row = matches_df.iloc[selected_index.get()]
-            df.at[row_idx, 'sub_category'] = chosen_row['sub_category_id']
-            window.destroy()
+    # Select callback
+    def confirm_selection():
+        idx = selected_index.get()
+        if idx == -1:
+            messagebox.showwarning("No Selection", "Please select one of the options.")
+            return
+        chosen = matches_df.iloc[idx]
+        matches_df.at[idx, 'occurrence_count'] += 1  # Increment occurrence count
+        df.at[row_idx, 'sub_category'] = chosen['sub_category']
+        window.destroy()
 
-    def on_choose_different():
+    # Add new category callback
+    def create_new_category():
         window.destroy()
         manual_assign(df, row_idx, db_path)
 
-    # Bottom buttons
+    # Action buttons
     button_frame = tk.Frame(window)
     button_frame.pack(pady=10)
+    select_button = tk.Button(button_frame, text="Select", state="disabled")
+    select_button.config(command=confirm_selection)
+    select_button.pack(side="left", padx=10)
 
-    continue_button = tk.Button(button_frame, text="Continue", state="disabled", command=on_continue)
-    continue_button.pack(side="left", padx=10)
+    tk.Button(button_frame, text="Add New", command=create_new_category).pack(side="left", padx=10)
 
-    alt_button = tk.Button(button_frame, text="Choose Different Category", command=on_choose_different)
-    alt_button.pack(side="left", padx=10)
-
-    window.mainloop()
+    window.grab_set()
+    window.wait_window()
+    return 
     
 #The first function will compare the processed description to the sub_category table and return the sub_category id.
 def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str) -> pd.DataFrame:
@@ -773,6 +901,17 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
     # Read entire view into a DataFrame for fast filtering
     query = "SELECT processed_description, sub_category FROM description_summary"
     desc_summary_df = pd.read_sql_query(query, conn)
+    print(desc_summary_df)
+    conn.close()
+
+    # 🔧 Fix sub_category type
+    desc_summary_df['sub_category'] = desc_summary_df['sub_category'].apply(
+        lambda x: int(x.decode()) if isinstance(x, bytes) else int(x))
+
+    # ✅ Now it's safe to group
+    desc_summary_df['occurrence_count'] = desc_summary_df.groupby(
+        ['processed_description', 'sub_category']
+    )['sub_category'].transform('count')
     conn.close()
     
         
@@ -790,11 +929,48 @@ def compare_and_assign_subcategory(df: pd.DataFrame, col_name: str, db_path: str
         elif len(matches) == 0:
             manual_assign(df, idx, db_path)
             desc_summary_df = add_new_combo_from_row(desc_summary_df, df, idx)
+            print("new", desc_summary_df)
         else:
             # Multiple matches: call function_B
-            multi_match(df, row, matches, db_path="main.db")
+            multi_match(df, idx, matches, db_path="main.db")            
+            desc_summary_df = add_new_combo_from_row(desc_summary_df, df, idx)
+            desc_summary_df.at[idx, 'occurrence_count'] += 1  # Increment occurrence count
+            print("new", desc_summary_df)
     show_processed(df)
+    upload_new(df, db_path="main.db")
     return df
 
 #Finalisation & Report.
 #This function adds the new data to the db and refreshes the main view
+def upload_new(df: pd.DataFrame, db_path: str = "main.db"):
+    """
+    Uploads the processed DataFrame to the database and refreshes the main view.
+    
+    Args:
+        df (pd.DataFrame): Processed DataFrame to upload
+        db_path (str): Path to the SQLite database
+    """
+    df['date'] = df['date'].astype(str)
+    df['date_processed'] = df['date_processed'].astype(str)
+    df['processed_description'] = df['processed_description'].astype(str)
+    df['account'] = df['account'].astype(int)
+    df['sub_category'] = df['sub_category'].astype(int)
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    print(df)
+
+    # Insert each row into the transactions table
+    for _, row in df.iterrows():
+        cursor.execute('''
+            INSERT INTO main (date, amount, description, balance, account, processed_description, date_processed, sub_category, last_edited)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            row['date'], row['amount'], row['description'], row['balance'],
+            row['account'], row['processed_description'], row['date_processed'], row['sub_category'], row['date_processed']
+        ))
+
+    conn.commit()
+    conn.close()
+    
+    # Refresh main view or any other necessary UI components
+    print("Data uploaded successfully.")

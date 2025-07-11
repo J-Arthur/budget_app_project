@@ -15,11 +15,13 @@ def on_startup():
                     amount REAL,
                     description TEXT,
                     balance REAL,
+                    account INTEGER,
                     processed_description TEXT,
                     date_processed TEXT,
                     sub_category INTEGER,
                     last_edited TEXT,
                     owner INTEGER,
+                    FOREIGN KEY (account) REFERENCES accounts(id),
                     FOREIGN KEY (owner) REFERENCES users(id),
                     FOREIGN KEY (sub_category) REFERENCES sub_category(id)
                     )''')
@@ -62,6 +64,14 @@ def on_startup():
                     is_income BOOLEAN,
                     FOREIGN KEY (owner) REFERENCES users(id)
               )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS accounts (
+                        id INTEGER PRIMARY KEY,
+                        name TEXT UNIQUE,
+                        description TEXT,
+                        date_created TEXT,
+                        owner INTEGER,
+                        FOREIGN KEY (owner) REFERENCES users(id)
+                  )''')
     c.execute("""
             CREATE VIEW IF NOT EXISTS description_summary AS
             SELECT 
